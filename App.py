@@ -1,60 +1,52 @@
-
 import streamlit as st
 import pandas as pd
 import joblib
 import plotly.express as px
 import plotly.graph_objects as go
 import json
+from pathlib import Path
 
-# Page setup
-st.set_page_config(page_title="Financial Distress Analytics", layout="centered")
-st.title("Financial Distress Analytics")
-st.caption("Estimating the probability of a 40% stock price decline over three years")
+# PAGE SETUP
+st.set_page_config(page_title="Financial Distress Model", layout="centered")
+st.title("Financial Distress Model")
+st.caption("Estimating the probability of a stock price decline of at least 40% over three years")
 
-# Load saved data and model
-df = pd.read_csv("dashboard_data.csv")
-model = joblib.load("logistic_model.pkl")
-scaler = joblib.load("scaler.pkl")
-features = list(joblib.load("features.pkl"))
-threshold = joblib.load("threshold.pkl")
+# LOAD DATA AND MODEL
+folder = Path(__file__).parent
+df = pd.read_csv(folder / "dashboard_data.csv")
+model = joblib.load(folder / "logistic_model.pkl")
+scaler = joblib.load(folder / "scaler.pkl")
+features = list(joblib.load(folder / "features.pkl"))
+threshold = joblib.load(folder / "threshold.pkl")
 
-# Function to calculate predicted risk
+# HELPER FUNCTIONS
 def predict(data):
     return model.predict_proba(scaler.transform(data[features]))[:, 1] * 100
 
+def fmt(f, v):
+    return f"{v:.2f}x" if f in ["Current_Ratio", "Asset_Turnover"] else f"{v:.1%}"
+
+def period(row):
+    return f"{int(row['Fiscal_Year'])}–{int(row['Fiscal_Year']) + 3}"
+
+# PREPARE DATA
 df["Risk"] = predict(df)
 df["Company"] = df["Company_Name"] + " (" + df["Company_ID"].astype(str) + ")"
 df = df.set_index("Company").sort_index()
 
-# Financial ratio names
-names = dict(zip(features, ["Return on Assets", "EBIT / Assets", "Retained Earnings / Assets", "Liabilities / Assets", "Current Ratio", "Working Capital / Assets", "Cash Flow / Assets", "Asset Turnover"]))
+names = {"ROA": "Return on Assets", "EBIT_to_Assets": "EBIT / Assets", "Retained_Earnings_to_Assets": "Retained Earnings / Assets", "Liabilities_to_Assets": "Liabilities / Assets", "Current_Ratio": "Current Ratio", "Working_Capital_to_Assets": "Working Capital / Assets", "Cash_Flow_to_Assets": "Cash Flow / Assets", "Asset_Turnover": "Asset Turnover"}
 
-# Format ratios as percentages or multiples
-def fmt(f, value):
-    return f"{value:.2f}x" if f in ["Current_Ratio", "Asset_Turnover"] else f"{value:.1%}"
+t1, t2, t3, t4, t5, t6, t7 = st.tabs(["Risk Analysis", "Company Comparison", "Scenario Analysis", "Model Performance", "Concepts & Help", "Sources & AI", "Source Code"])
 
-# Display prediction period
-def period(row):
-    return f"{int(row['Fiscal_Year'])} to {int(row['Fiscal_Year']) + 3}"
-
-# Create tabs
-t1, t2, t3, t4, t5, t6, t7 = st.tabs(["Dashboard", "Compare", "What-If", "Performance", "Concepts & Help", "Sources & AI", "Source Code"])
-
-# TAB 1: COMPANY DASHBOARD
+# TAB 1: RISK ANALYSIS
 with t1:
     company = st.selectbox("Select Company", df.index)
     row = df.loc[company]
-    st.write("Prediction period:", period(row))
+    st.caption(f"Prediction period: {period(row)}")
+    st.subheader("Estimated Decline Risk")
 
-    fig = go.Figure(go.Indicator(
-        mode="gauge+number", value=row["Risk"],
-        number={"suffix": "%", "valueformat": ".1f"},
-        gauge={"axis": {"range": [0, 100]},
-               "bar": {"color": "#64748b"},
-               "steps": [{"range": [0, threshold*100], "color": "#22c55e"},
-                         {"range": [threshold*100, 100], "color": "#ef4444"}]}
-    ))
-    fig.update_layout(height=280, margin=dict(l=25, r=25, t=25, b=10))
+    fig = go.Figure(go.Indicator(mode="gauge+number", value=row["Risk"], number={"suffix": "%", "valueformat": ".1f"}, gauge={"axis": {"range": [0, 100]}, "bar": {"color": "#334155"}, "steps": [{"range": [0, threshold*100], "color": "#86efac"}, {"range": [threshold*100, 100], "color": "#fca5a5"}]}))
+    fig.update_layout(height=250, margin=dict(l=25, r=25, t=20, b=10))
     st.plotly_chart(fig, use_container_width=True)
 
     if row["Risk"] >= threshold*100:
@@ -62,43 +54,29 @@ with t1:
     else:
         st.success("Below classification threshold")
 
-    st.write(f"The model estimates a {row['Risk']:.1f}% probability of a stock price decline of at least 40% over {period(row)}.")
     st.caption(f"Classification threshold: {threshold:.0%}")
+    st.write(f"The model estimates a {row['Risk']:.1f}% probability of a stock price decline of at least 40% during {period(row)}.")
 
-    # Group financial ratios by concept
-    st.subheader("Financial Health Overview")
-
-    groups = {
-        "Profitability": ["ROA", "EBIT_to_Assets"],
-        "Liquidity": ["Current_Ratio", "Working_Capital_to_Assets"],
-        "Financial Structure": ["Liabilities_to_Assets", "Retained_Earnings_to_Assets"],
-        "Efficiency and Cash Flow": ["Asset_Turnover", "Cash_Flow_to_Assets"]
-    }
+    st.subheader("Financial Health")
+    groups = {"Profitability": ["ROA", "EBIT_to_Assets"], "Liquidity": ["Current_Ratio", "Working_Capital_to_Assets"], "Financial Structure": ["Liabilities_to_Assets", "Retained_Earnings_to_Assets"], "Efficiency & Cash Flow": ["Asset_Turnover", "Cash_Flow_to_Assets"]}
 
     for group, ratios in groups.items():
         st.markdown(f"**{group}**")
-        cols = st.columns(2)
-        for col, f in zip(cols, ratios):
+        for col, f in zip(st.columns(2), ratios):
             col.metric(names[f], fmt(f, row[f]))
 
-    # Calculate contributions to predicted log-odds
     st.subheader("Key Risk Drivers")
-    scaled = scaler.transform(df.loc[[company], features])[0]
-    drivers = pd.DataFrame({"Ratio": list(names.values()), "Contribution": scaled * model.coef_[0]})
-    drivers["Direction"] = drivers["Contribution"].apply(lambda x: "Increases risk" if x > 0 else "Reduces risk")
-
-    fig = px.bar(drivers.sort_values("Contribution"), x="Contribution", y="Ratio", orientation="h", color="Direction", color_discrete_map={"Increases risk": "#ef4444", "Reduces risk": "#22c55e"})
-    fig.update_layout(height=400, showlegend=False, xaxis_title="Contribution to Log-Odds", yaxis_title="")
+    drivers = pd.DataFrame({"Ratio": [names[f] for f in features], "Contribution": scaler.transform(df.loc[[company], features])[0] * model.coef_[0]})
+    drivers["Direction"] = drivers["Contribution"].apply(lambda x: "Increases" if x > 0 else "Reduces" if x < 0 else "Neutral")
+    fig = px.bar(drivers.sort_values("Contribution"), x="Contribution", y="Ratio", orientation="h", color="Direction", color_discrete_map={"Increases": "#dc2626", "Reduces": "#16a34a", "Neutral": "#94a3b8"})
+    fig.update_layout(height=350, showlegend=False, xaxis_title="Contribution to Log-Odds", yaxis_title="")
     st.plotly_chart(fig, use_container_width=True)
-    st.caption("Red increases risk and green reduces risk relative to training-average financial ratios.")
+    st.caption("Red increases and green reduces estimated risk relative to training-average ratios. Contributions are not percentage changes in probability.")
 
 # TAB 2: COMPANY COMPARISON
 with t2:
-    st.header("Compare Companies")
-
     a = st.selectbox("Company A", df.index)
     b = st.selectbox("Company B", df.index, index=1)
-
     c1, c2 = st.columns(2)
     c1.metric("Company A Risk", f"{df.loc[a, 'Risk']:.1f}%")
     c2.metric("Company B Risk", f"{df.loc[b, 'Risk']:.1f}%")
@@ -107,201 +85,110 @@ with t2:
 
     difference = df.loc[a, "Risk"] - df.loc[b, "Risk"]
     st.metric("Risk Difference", f"{abs(difference):.1f} pp")
+    st.write("Company A has higher estimated risk." if difference > 0 else "Company B has higher estimated risk." if difference < 0 else "Both companies have equal estimated risk.")
 
-    if difference > 0:
-        st.write("Company A has higher estimated risk.")
-    elif difference < 0:
-        st.write("Company B has higher estimated risk.")
-    else:
-        st.write("Both companies have the same estimated risk.")
-
-    comparison = pd.DataFrame({
-        "Financial Ratio": list(names.values()),
-        "Company A": [fmt(f, df.loc[a, f]) for f in features],
-        "Company B": [fmt(f, df.loc[b, f]) for f in features]
-    })
-
+    st.subheader("Financial Ratio Comparison")
+    comparison = pd.DataFrame({"Financial Ratio": [names[f] for f in features], "Company A": [fmt(f, df.loc[a, f]) for f in features], "Company B": [fmt(f, df.loc[b, f]) for f in features]})
     st.dataframe(comparison, hide_index=True, use_container_width=True)
 
     if df.loc[a, "Fiscal_Year"] != df.loc[b, "Fiscal_Year"]:
-        st.warning("These companies have different financial reporting years.")
+        st.warning("Companies have different financial reporting years.")
 
-# TAB 3: WHAT-IF ANALYSIS
+# TAB 3: SCENARIO ANALYSIS
 with t3:
-    st.header("What-If Analysis")
-    st.write("Change financial ratios to see how the model's estimated risk responds.")
-
+    st.write("Explore how hypothetical changes in financial ratios affect estimated risk.")
     company = st.selectbox("Select Company", df.index, key="scenario")
-    original = df.loc[company]
     adjusted = df.loc[[company], features].copy()
+    st.caption(f"Prediction period: {period(df.loc[company])}")
 
-    # Allow users to change each financial ratio
     for f in features:
-        multiplier = 1 if f in ["Current_Ratio", "Asset_Turnover"] else 100
-        unit = "x" if multiplier == 1 else "%"
-        adjusted.loc[company, f] = st.number_input(
-            f"{names[f]} ({unit})",
-            value=float(original[f] * multiplier),
-            step=0.1,
-            format="%.4f",
-            key=f"{company}_{f}"
-        ) / multiplier
+        m = 1 if f in ["Current_Ratio", "Asset_Turnover"] else 100
+        unit = "x" if m == 1 else "%"
+        adjusted.loc[company, f] = st.number_input(f"{names[f]} ({unit})", value=float(df.loc[company, f]*m), step=0.1, format="%.4f", key=f"{company}_{f}") / m
 
-    new_risk = predict(adjusted)[0]
-
+    original, revised = df.loc[company, "Risk"], predict(adjusted)[0]
     c1, c2 = st.columns(2)
-    c1.metric("Original Risk", f"{original['Risk']:.1f}%")
-    c2.metric("Adjusted Risk", f"{new_risk:.1f}%")
-
-    st.metric("Change in Risk", f"{new_risk - original['Risk']:+.1f} pp")
-    st.caption(f"Prediction period: {period(original)}")
-    st.info("This is a hypothetical sensitivity analysis. Changing ratios independently may not represent a realistic financial situation or establish causation.")
+    c1.metric("Original Risk", f"{original:.1f}%")
+    c2.metric("Adjusted Risk", f"{revised:.1f}%", delta=f"{revised-original:+.1f} pp", delta_color="inverse")
+    st.info("This is hypothetical sensitivity analysis. Changing ratios independently may create unrealistic financial scenarios and does not establish causation.")
 
 # TAB 4: MODEL PERFORMANCE
 with t4:
-    st.header("Logistic Regression Performance")
+    st.header("Logistic Regression Results")
+    st.caption("Performance on the historical testing dataset.")
 
-    metrics = {
-        "Accuracy": "60.34%",
-        "Precision": "49.73%",
-        "Recall": "59.33%",
-        "F1 Score": "0.5411",
-        "ROC-AUC": "0.6307",
-        "Baseline Accuracy": "60.59%"
-    }
-
+    metrics = {"Accuracy": "60.34%", "Precision": "49.73%", "Recall": "59.33%", "F1 Score": "0.5411", "ROC-AUC": "0.6307", "Baseline Accuracy": "60.59%"}
     cols = st.columns(2)
     for i, (name, value) in enumerate(metrics.items()):
         cols[i % 2].metric(name, value)
 
-    st.write("Our model identifies 59.33% of actual severe declines, while the baseline identifies none. However, the model has slightly lower overall accuracy.")
+    st.subheader("Model Interpretation")
+    st.write("Our model identifies 59.33% of actual severe declines, while the baseline identifies none. However, our overall accuracy is slightly lower, and approximately half of our flagged observations are false positives.")
 
     st.subheader("Regression Coefficients")
-
-    coefficients = pd.DataFrame({"Financial Ratio": list(names.values()), "Coefficient": model.coef_[0]})
+    coefficients = pd.DataFrame({"Financial Ratio": [names[f] for f in features], "Coefficient": model.coef_[0]})
     st.dataframe(coefficients.sort_values("Coefficient", ascending=False).round(4), hide_index=True, use_container_width=True)
-
-    st.write("Positive coefficients increase estimated risk, while negative coefficients decrease it, holding other ratios constant.")
-    st.caption("Coefficients measure changes in log-odds for a one-standard-deviation increase in a financial ratio.")
+    st.write("Positive coefficients are associated with higher estimated risk, while negative coefficients are associated with lower estimated risk, holding other ratios constant.")
+    st.caption("Coefficients measure changes in log-odds per one-standard-deviation increase in a financial ratio.")
 
     st.subheader("Conclusion")
-    st.write("Financial ratios contain some predictive information, but the model has modest predictive ability and should not be used independently to make investment decisions.")
+    st.write("Financial ratios contain some predictive information about severe stock price declines. However, the model has modest predictive ability and should not be relied upon independently.")
 
-# TAB 5: FINANCIAL CONCEPTS AND HELP
+# TAB 5: CONCEPTS AND HELP
 with t5:
-    st.header("Financial Concepts and Help")
-
     st.markdown("""
     ### Research Objective
-
-    Our model estimates the probability that a company's stock price
-    will decline by at least 40% over three years.
-
-    We use severe stock price declines as a proxy for financial
-    distress rather than directly predicting bankruptcy.
+    Estimate the probability of a stock price declining by at least 40% over three years. Severe price decline is used as a proxy for financial distress, rather than directly predicting bankruptcy.
 
     ### Financial Ratios
 
-    **Return on Assets (ROA)**
+    **Profitability**
+    - **Return on Assets:** Net Income / Total Assets — measures profitability relative to assets.
+    - **EBIT / Assets:** EBIT / Total Assets — measures operating profitability.
 
-    Net Income / Total Assets
+    **Liquidity**
+    - **Current Ratio:** Current Assets / Current Liabilities — measures the ability to meet short-term obligations.
+    - **Working Capital / Assets:** (Current Assets − Current Liabilities) / Total Assets — measures short-term financial position.
 
-    Measures how efficiently a company generates profit from its assets.
+    **Financial Structure**
+    - **Liabilities / Assets:** Total Liabilities / Total Assets — measures financial leverage.
+    - **Retained Earnings / Assets:** Retained Earnings / Total Assets — measures accumulated retained earnings relative to assets.
 
-    **EBIT / Assets**
-
-    EBIT / Total Assets
-
-    Measures operating profitability before interest and taxes.
-
-    **Retained Earnings / Assets**
-
-    Retained Earnings / Total Assets
-
-    Measures accumulated retained earnings relative to company assets.
-
-    **Liabilities / Assets**
-
-    Total Liabilities / Total Assets
-
-    Measures the proportion of assets financed by liabilities.
-
-    **Current Ratio**
-
-    Current Assets / Current Liabilities
-
-    Measures the ability to meet short-term financial obligations.
-
-    **Working Capital / Assets**
-
-    (Current Assets - Current Liabilities) / Total Assets
-
-    Measures the company's short-term financial position relative to assets.
-
-    **Cash Flow / Assets**
-
-    Operating Cash Flow / Total Assets
-
-    Measures the ability to generate operating cash flow from assets.
-
-    **Asset Turnover**
-
-    Revenue / Total Assets
-
-    Measures how efficiently assets generate revenue.
+    **Efficiency and Cash Flow**
+    - **Asset Turnover:** Revenue / Total Assets — measures how efficiently assets generate revenue.
+    - **Cash Flow / Assets:** Operating Cash Flow / Total Assets — measures the ability to generate operating cash.
 
     ### Logistic Regression
+    Logistic regression estimates the probability of an outcome with two possible classifications:
+    - **1:** Stock price declines by at least 40% over three years.
+    - **0:** Stock price does not decline by at least 40%.
 
-    Logistic regression estimates the probability of a binary outcome.
-
-    - 1: Stock price declined by at least 40% over three years.
-    - 0: Stock price did not decline by at least 40%.
+    The model learns from historical financial ratios and known stock price outcomes.
 
     ### Classification Threshold
+    The 40% decline defines the outcome being predicted. The 30% probability threshold determines whether the model flags an observation as a predicted severe decline.
 
-    Our classification threshold is 30%.
-
-    Probabilities of 30% or higher are classified as predicted severe declines.
-    Probabilities below 30% are classified as predicted non-declines.
-
-    We selected this threshold because it produced the highest
-    F1 score among the thresholds tested on training data.
-
-    The 30% probability threshold is different from the 40%
-    stock price decline used to define the outcome.
-
-    ### Regression Coefficients
-
-    Coefficients describe how each financial ratio relates to
-    estimated risk, holding the other ratios constant.
-
-    Positive coefficients increase predicted log-odds, while
-    negative coefficients decrease predicted log-odds.
+    We selected 30% because it produced the highest training F1 score among the thresholds tested.
 
     ### Evaluation Metrics
-
     - **Accuracy:** Percentage of all correct classifications.
     - **Precision:** Percentage of predicted declines that actually occurred.
-    - **Recall:** Percentage of actual declines correctly identified.
+    - **Recall:** Percentage of actual severe declines correctly identified.
     - **F1 Score:** Balance between precision and recall.
-    - **ROC-AUC:** Ability to distinguish declines from non-declines.
+    - **ROC-AUC:** Ability to distinguish between declines and non-declines.
     - **Baseline Accuracy:** Accuracy from always predicting the majority class.
 
     ### Research Methodology
-
-    1. Obtain annual financial data from Compustat.
-    2. Clean missing financial information and exclude financial and real estate companies.
+    1. Collect and clean annual Compustat financial data.
+    2. Exclude financial and real estate companies.
     3. Calculate eight financial ratios.
-    4. Adjust stock prices for stock splits.
-    5. Calculate three-year stock price returns.
-    6. Create the binary severe-decline variable.
-    7. Train on 2015–2017 observations and test on 2021 onward observations with known outcomes.
-    8. Standardize ratios using training data.
-    9. Train logistic regression and select the classification threshold.
-    10. Evaluate performance on the testing dataset.
+    4. Adjust stock prices for stock splits and calculate three-year returns.
+    5. Create the binary severe-decline variable.
+    6. Split observations chronologically into training and testing datasets.
+    7. Standardize financial ratios using training data.
+    8. Train logistic regression, select a threshold and evaluate performance.
 
-    ### Dataset
-
+    ### Dataset Overview
     - Original observations: 110,397
     - Cleaned observations: 50,376
     - Modeling observations: 28,792
@@ -309,135 +196,91 @@ with t5:
     - Training observations: 10,531
     - Testing observations: 7,506
 
-    ### Limitations
+    Training uses 2015–2017 observations. Testing begins in 2021. The intervening years are excluded from training and testing to avoid overlapping outcome periods.
 
+    ### Limitations
     - Severe stock price declines do not necessarily indicate bankruptcy.
-    - The model has modest predictive ability.
     - Missing future stock prices may introduce selection bias.
-    - Financial ratios may be correlated with each other.
-    - Financial statements may become available after fiscal year-end.
+    - Financial ratios may be correlated with one another.
+    - Financial statement reporting delays may affect predictions.
     - Stock price returns exclude dividends.
     - Predicted probabilities have not been tested for calibration.
-    - The classification threshold was selected without a separate validation dataset.
-    - Dashboard financial information may be outdated.
+    - Threshold selection did not use a separate validation dataset.
+    - Predictive ability is modest.
 
     ### How to Use the App
+    - **Risk Analysis:** Select a company to examine its estimated risk, financial ratios and risk drivers.
+    - **Company Comparison:** Compare two companies' estimated risks and financial ratios.
+    - **Scenario Analysis:** Adjust financial ratios to explore hypothetical changes in estimated risk.
+    - **Model Performance:** Review historical testing results and regression coefficients.
+    - **Source Code:** View and download the Python code.
 
-    **Dashboard:** Select a company to view its estimated risk,
-    financial ratios and key risk drivers.
-
-    **Compare:** Select two companies to compare financial health
-    and estimated risk.
-
-    **What-If:** Adjust financial ratios to explore hypothetical
-    changes in estimated risk.
-
-    **Performance:** Review how well the model performed on
-    historical testing data.
-
-    The dashboard uses each company's latest available financial
-    observation in our dataset, not live market data.
+    The dashboard uses each company's latest available financial observation in our dataset, not live market data. Some prediction periods may already have passed.
     """)
 
-# TAB 6: SOURCES AND AI DISCLOSURE
+# TAB 6: SOURCES AND AI
 with t6:
-    st.header("Sources and AI Disclosure")
-
     st.markdown("""
     ### Data Source
-
-    [Wharton Research Data Services (WRDS)](https://wrds-www.wharton.upenn.edu/)
-
-    Compustat North America annual financial statement and stock price data.
+    [WRDS Compustat](https://wrds-www.wharton.upenn.edu/) — North America annual financial statement and stock price data.
 
     ### Academic Resources
-
-    Boston University AC420 course materials covering financial
-    ratios, logistic regression and classification metrics.
+    Boston University AC420 lecture materials covering financial ratios, logistic regression and classification metrics.
 
     ### Development Tools
-
-    - [Google Colab](https://colab.research.google.com/) — Data analysis and model development.
+    - [Google Colab](https://colab.research.google.com/) — Model development.
     - [Pandas](https://pandas.pydata.org/) — Data cleaning and manipulation.
-    - [NumPy](https://numpy.org/) — Numerical operations.
-    - [Scikit-learn](https://scikit-learn.org/) — Logistic regression, standardization and evaluation.
-    - [Joblib](https://joblib.readthedocs.io/) — Saving and loading the trained model.
-    - [Plotly](https://plotly.com/python/) — Interactive charts.
+    - [NumPy](https://numpy.org/) — Numerical calculations.
+    - [Scikit-learn](https://scikit-learn.org/) — Model training and evaluation.
+    - [Joblib](https://joblib.readthedocs.io/) — Saving and loading model files.
+    - [Plotly](https://plotly.com/python/) — Data visualization.
     - [GitHub](https://github.com/znensey/Project_AC420) — Project repository.
     - [Streamlit](https://streamlit.io/) — Dashboard development and deployment.
 
     ### Artificial Intelligence Disclosure
 
-    We used ChatGPT to assist with selected parts of our Python
-    code, debugging and understanding technical implementation.
+    We used ChatGPT to assist with Python implementation, understanding technical concepts, debugging and dashboard development.
 
-    **Example 1: Matching future stock prices**
+    **1. Matching Future Stock Prices**
 
-    AI assisted with understanding how to match each company's
-    current stock price with its stock price three years later.
-    This involved shifting fiscal years and merging datasets
-    using company identifiers.
+    AI helped us understand how to align fiscal years and merge stock prices to calculate three-year returns for the same company.
     """)
 
-    st.code("""
-future_prices['Fiscal_Year'] = future_prices['Fiscal_Year'] - 3
-
-price_data = price_data.merge(
-    future_prices,
-    on=['Company_ID', 'Fiscal_Year'],
-    how='left',
-    validate='one_to_one'
-)
-    """, language="python")
+    st.code("future_prices['Fiscal_Year'] = future_prices['Fiscal_Year'] - 3", language="python")
 
     st.markdown("""
-    **Example 2: Data standardization**
+    **2. Standardizing Financial Ratios**
 
-    AI assisted with understanding how to standardize training
-    and testing data correctly without using testing information
-    to calculate scaling parameters.
+    AI helped us understand how to standardize training and testing data without introducing data leakage. The scaler is fitted on training data and then applied to testing data.
     """)
 
-    st.code("""
-scaler = StandardScaler()
-X_train_scaled = scaler.fit_transform(X_train)
-X_test_scaled = scaler.transform(X_test)
-    """, language="python")
+    st.code("scaler = StandardScaler()\nX_train_scaled = scaler.fit_transform(X_train)\nX_test_scaled = scaler.transform(X_test)", language="python")
 
     st.markdown("""
-    **Dashboard Development**
+    The code snippets above illustrate the technical operations discussed.
 
-    We also used AI to assist with Streamlit code, debugging,
-    organizing dashboard tabs, selecting appropriate visualizations
-    and improving the dashboard layout for desktop and mobile users.
+    **3. Dashboard Development**
+
+    We used ChatGPT to assist with developing the Streamlit dashboard, including generating and refining application code, implementing interactive features, organizing tabs, formatting visualizations, improving mobile compatibility and resolving technical errors.
+
+    AI assistance helped us translate our existing financial analysis and logistic regression model into an interactive, user-friendly application.
     """)
 
 # TAB 7: SOURCE CODE
 with t7:
-    st.header("Source Code")
-
     st.subheader("Streamlit Application Code")
-
-    with open("app.py", "r", encoding="utf-8") as file:
-        code = file.read()
-
+    code = Path(__file__).read_text(encoding="utf-8")
+    st.download_button("Download Streamlit Code", code, file_name=Path(__file__).name)
     st.code(code, language="python")
-    st.download_button("Download Streamlit Code", code, file_name="app.py")
 
-    st.divider()
     st.subheader("Colab Research Code")
+    notebook_file = folder / "final_AC420_Project (1).ipynb"
 
-    filename = "final_AC420_Project (1).ipynb"
+    if notebook_file.exists():
+        notebook = json.loads(notebook_file.read_text(encoding="utf-8"))
+        st.download_button("Download Colab Notebook", notebook_file.read_bytes(), file_name=notebook_file.name)
+        st.code("\n\n".join("".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code"), language="python")
+    else:
+        st.warning("Colab notebook not found.")
 
-    with open(filename, "r", encoding="utf-8") as file:
-        notebook = json.load(file)
-
-    for cell in notebook["cells"]:
-        if cell["cell_type"] == "code":
-            st.code("".join(cell["source"]), language="python")
-
-    with open(filename, "rb") as file:
-        st.download_button("Download Colab Notebook", file.read(), file_name=filename)
-
-st.divider()
-st.caption("Boston University | AC420 | Financial Analytics")
+st.caption("Boston University | AC420 | Financial Distress Model")
