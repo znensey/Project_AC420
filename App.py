@@ -1,3 +1,4 @@
+
 import streamlit as st
 import pandas as pd
 import joblib
@@ -71,7 +72,7 @@ with t1:
     fig = px.bar(drivers.sort_values("Contribution"), x="Contribution", y="Ratio", orientation="h", color="Direction", color_discrete_map={"Increases": "#dc2626", "Reduces": "#16a34a", "Neutral": "#94a3b8"})
     fig.update_layout(height=350, showlegend=False, xaxis_title="Contribution to Log-Odds", yaxis_title="")
     st.plotly_chart(fig, use_container_width=True)
-    st.caption("Red increases and green reduces estimated risk relative to training-average ratios. Contributions are not percentage changes in probability.")
+    st.caption("Red indicates an increase in estimated risk and green indicates a decrease relative to the average financial ratios in the training dataset. These contributions are not percentage changes in probability.")
 
 # TAB 2: COMPANY COMPARISON
 with t2:
@@ -129,7 +130,7 @@ with t4:
     coefficients = pd.DataFrame({"Financial Ratio": [names[f] for f in features], "Coefficient": model.coef_[0]})
     st.dataframe(coefficients.sort_values("Coefficient", ascending=False).round(4), hide_index=True, use_container_width=True)
     st.write("Positive coefficients are associated with higher estimated risk, while negative coefficients are associated with lower estimated risk, holding other ratios constant.")
-    st.caption("Coefficients measure changes in log-odds per one-standard-deviation increase in a financial ratio.")
+    st.caption("Coefficients measure changes in log-odds per one standard deviation increase in a financial ratio.")
 
     st.subheader("Conclusion")
     st.write("Financial ratios contain some predictive information about severe stock price declines. However, the model has modest predictive ability and should not be relied upon independently.")
@@ -137,48 +138,83 @@ with t4:
 # TAB 5: CONCEPTS AND HELP
 with t5:
     st.markdown("""
-    ### Research Objective
+    ### Objective
     Estimate the probability of a stock price declining by at least 40% over three years. Severe price decline is used as a proxy for financial distress, rather than directly predicting bankruptcy.
 
     ### Financial Ratios
 
-    **Profitability**
-    - **Return on Assets:** Net Income / Total Assets — measures profitability relative to assets.
-    - **EBIT / Assets:** EBIT / Total Assets — measures operating profitability.
+    #### Profitability
 
-    **Liquidity**
-    - **Current Ratio:** Current Assets / Current Liabilities — measures the ability to meet short-term obligations.
-    - **Working Capital / Assets:** (Current Assets − Current Liabilities) / Total Assets — measures short-term financial position.
+    **Return on Assets = Net Income / Total Assets**
 
-    **Financial Structure**
-    - **Liabilities / Assets:** Total Liabilities / Total Assets — measures financial leverage.
-    - **Retained Earnings / Assets:** Retained Earnings / Total Assets — measures accumulated retained earnings relative to assets.
+    Measures how effectively a company uses its assets to generate net income.
 
-    **Efficiency and Cash Flow**
-    - **Asset Turnover:** Revenue / Total Assets — measures how efficiently assets generate revenue.
-    - **Cash Flow / Assets:** Operating Cash Flow / Total Assets — measures the ability to generate operating cash.
+    **EBIT / Assets = EBIT / Total Assets**
+
+    Measures a company's operating profitability relative to its total assets, before interest and taxes.
+
+    #### Liquidity
+
+    **Current Ratio = Current Assets / Current Liabilities**
+
+    Measures a company's ability to meet its short-term financial obligations using its current assets.
+
+    **Working Capital / Assets = (Current Assets − Current Liabilities) / Total Assets**
+
+    Measures a company's net short-term financial resources relative to its total assets.
+
+    #### Financial Structure
+
+    **Liabilities / Assets = Total Liabilities / Total Assets**
+
+    Measures the proportion of a company's assets financed through liabilities.
+
+    **Retained Earnings / Assets = Retained Earnings / Total Assets**
+
+    Measures accumulated profits retained within the company relative to its total assets.
+
+    #### Efficiency and Cash Flow
+
+    **Asset Turnover = Revenue / Total Assets**
+
+    Measures how efficiently a company uses its assets to generate revenue.
+
+    **Cash Flow / Assets = Operating Cash Flow / Total Assets**
+
+    Measures a company's ability to generate cash from its operating activities relative to its total assets.
 
     ### Logistic Regression
-    Logistic regression estimates the probability of an outcome with two possible classifications:
-    - **1:** Stock price declines by at least 40% over three years.
-    - **0:** Stock price does not decline by at least 40%.
+
+    Logistic regression estimates the probability of an outcome with two possible classifications.
+
+    **1:** Stock price declines by at least 40% over three years.
+
+    **0:** Stock price does not decline by at least 40% over three years.
 
     The model learns from historical financial ratios and known stock price outcomes.
 
     ### Classification Threshold
+
     The 40% decline defines the outcome being predicted. The 30% probability threshold determines whether the model flags an observation as a predicted severe decline.
 
     We selected 30% because it produced the highest training F1 score among the thresholds tested.
 
     ### Evaluation Metrics
-    - **Accuracy:** Percentage of all correct classifications.
-    - **Precision:** Percentage of predicted declines that actually occurred.
-    - **Recall:** Percentage of actual severe declines correctly identified.
-    - **F1 Score:** Balance between precision and recall.
-    - **ROC-AUC:** Ability to distinguish between declines and non-declines.
-    - **Baseline Accuracy:** Accuracy from always predicting the majority class.
 
-    ### Research Methodology
+    **Accuracy:** Percentage of all correct classifications.
+
+    **Precision:** Percentage of predicted declines that actually occurred.
+
+    **Recall:** Percentage of actual severe declines correctly identified.
+
+    **F1 Score:** A measure that balances precision and recall.
+
+    **ROC-AUC:** Measures the model's ability to distinguish between declines and non-declines.
+
+    **Baseline Accuracy:** Accuracy achieved by always predicting the majority class.
+
+    ### Methodology
+
     1. Collect and clean annual Compustat financial data.
     2. Exclude financial and real estate companies.
     3. Calculate eight financial ratios.
@@ -189,6 +225,7 @@ with t5:
     8. Train logistic regression, select a threshold and evaluate performance.
 
     ### Dataset Overview
+
     - Original observations: 110,397
     - Cleaned observations: 50,376
     - Modeling observations: 28,792
@@ -196,9 +233,10 @@ with t5:
     - Training observations: 10,531
     - Testing observations: 7,506
 
-    Training uses 2015–2017 observations. Testing begins in 2021. The intervening years are excluded from training and testing to avoid overlapping outcome periods.
+    Training uses 2015–2017 observations. Testing begins in 2021. The intervening years are excluded to avoid overlapping outcome periods.
 
     ### Limitations
+
     - Severe stock price declines do not necessarily indicate bankruptcy.
     - Missing future stock prices may introduce selection bias.
     - Financial ratios may be correlated with one another.
@@ -206,14 +244,29 @@ with t5:
     - Stock price returns exclude dividends.
     - Predicted probabilities have not been tested for calibration.
     - Threshold selection did not use a separate validation dataset.
-    - Predictive ability is modest.
+    - The model has modest predictive ability.
 
     ### How to Use the App
-    - **Risk Analysis:** Select a company to examine its estimated risk, financial ratios and risk drivers.
-    - **Company Comparison:** Compare two companies' estimated risks and financial ratios.
-    - **Scenario Analysis:** Adjust financial ratios to explore hypothetical changes in estimated risk.
-    - **Model Performance:** Review historical testing results and regression coefficients.
-    - **Source Code:** View and download the Python code.
+
+    **Risk Analysis**
+
+    Select a company to examine its estimated risk, financial ratios and key risk drivers.
+
+    **Company Comparison**
+
+    Select two companies to compare their estimated risks and financial ratios.
+
+    **Scenario Analysis**
+
+    Adjust financial ratios to explore hypothetical changes in estimated risk.
+
+    **Model Performance**
+
+    Review historical testing results and regression coefficients.
+
+    **Source Code**
+
+    View and download the original Python code used to develop the model and application.
 
     The dashboard uses each company's latest available financial observation in our dataset, not live market data. Some prediction periods may already have passed.
     """)
@@ -222,28 +275,26 @@ with t5:
 with t6:
     st.markdown("""
     ### Data Source
-    [WRDS Compustat](https://wrds-www.wharton.upenn.edu/) — North America annual financial statement and stock price data.
+
+    [WRDS Compustat](https://wrds-www.wharton.upenn.edu/)
+
+    Compustat North America annual financial statement and stock price data were used to calculate financial ratios, construct the dependent variable and develop the logistic regression model.
 
     ### Academic Resources
+
     Boston University AC420 lecture materials covering financial ratios, logistic regression and classification metrics.
 
-    ### Development Tools
-    - [Google Colab](https://colab.research.google.com/) — Model development.
-    - [Pandas](https://pandas.pydata.org/) — Data cleaning and manipulation.
-    - [NumPy](https://numpy.org/) — Numerical calculations.
-    - [Scikit-learn](https://scikit-learn.org/) — Model training and evaluation.
-    - [Joblib](https://joblib.readthedocs.io/) — Saving and loading model files.
-    - [Plotly](https://plotly.com/python/) — Data visualization.
-    - [GitHub](https://github.com/znensey/Project_AC420) — Project repository.
-    - [Streamlit](https://streamlit.io/) — Dashboard development and deployment.
+    ### Software and References
 
-    ### Artificial Intelligence Disclosure
+    The project uses [Google Colab](https://colab.research.google.com/), [Pandas](https://pandas.pydata.org/), [NumPy](https://numpy.org/), [Scikit-learn](https://scikit-learn.org/), [Joblib](https://joblib.readthedocs.io/), [Plotly](https://plotly.com/python/), [GitHub](https://github.com/znensey/Project_AC420) and [Streamlit](https://streamlit.io/).
+
+    ### AI Disclosure
 
     We used ChatGPT to assist with Python implementation, understanding technical concepts, debugging and dashboard development.
 
     **1. Matching Future Stock Prices**
 
-    AI helped us understand how to align fiscal years and merge stock prices to calculate three-year returns for the same company.
+    ChatGPT helped us understand how to align fiscal years and merge stock prices to calculate three-year returns for the same company.
     """)
 
     st.code("future_prices['Fiscal_Year'] = future_prices['Fiscal_Year'] - 3", language="python")
@@ -251,7 +302,7 @@ with t6:
     st.markdown("""
     **2. Standardizing Financial Ratios**
 
-    AI helped us understand how to standardize training and testing data without introducing data leakage. The scaler is fitted on training data and then applied to testing data.
+    ChatGPT helped us understand how to standardize training and testing data without introducing data leakage. The scaler is fitted on training data and then applied to testing data.
     """)
 
     st.code("scaler = StandardScaler()\nX_train_scaled = scaler.fit_transform(X_train)\nX_test_scaled = scaler.transform(X_test)", language="python")
@@ -261,9 +312,9 @@ with t6:
 
     **3. Dashboard Development**
 
-    We used ChatGPT to assist with developing the Streamlit dashboard, including generating and refining application code, implementing interactive features, organizing tabs, formatting visualizations, improving mobile compatibility and resolving technical errors.
+    ChatGPT assisted with creating and refining the Streamlit dashboard, including generating application code, implementing interactive features, organizing tabs, formatting visualizations and improving the layout for desktop and mobile users.
 
-    AI assistance helped us translate our existing financial analysis and logistic regression model into an interactive, user-friendly application.
+    AI assistance helped translate our financial analysis and logistic regression model into an interactive application.
     """)
 
 # TAB 7: SOURCE CODE
@@ -282,5 +333,3 @@ with t7:
         st.code("\n\n".join("".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code"), language="python")
     else:
         st.warning("Colab notebook not found.")
-
-st.caption("Boston University | AC420 | Financial Distress Model")
