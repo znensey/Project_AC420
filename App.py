@@ -11,6 +11,8 @@ from pathlib import Path
 st.set_page_config(page_title="Financial Distress Model", layout="centered")
 st.title("Financial Distress Model")
 st.caption("Estimating the probability of a stock price decline of at least 40% over three years")
+st.markdown("**Developed by:** Zahra Nensey & Helen Chen")
+st.caption("AC420 | Fall 2026")
 
 # LOAD DATA AND MODEL
 folder = Path(__file__).parent
