@@ -111,7 +111,6 @@ with t3:
     c1, c2 = st.columns(2)
     c1.metric("Original Risk", f"{original:.1f}%")
     c2.metric("Adjusted Risk", f"{revised:.1f}%", delta=f"{revised-original:+.1f} pp", delta_color="inverse")
-    st.info("This is hypothetical sensitivity analysis. Changing ratios independently may create unrealistic financial scenarios and does not establish causation.")
 
 # TAB 4: MODEL PERFORMANCE
 with t4:
@@ -132,9 +131,7 @@ with t4:
     st.write("Positive coefficients are associated with higher estimated risk, while negative coefficients are associated with lower estimated risk, holding other ratios constant.")
     st.caption("Coefficients measure changes in log-odds per one standard deviation increase in a financial ratio.")
 
-    st.subheader("Conclusion")
-    st.write("Financial ratios contain some predictive information about severe stock price declines. However, the model has modest predictive ability and should not be relied upon independently.")
-
+  
 # TAB 5: CONCEPTS AND HELP
 with t5:
     st.markdown("""
